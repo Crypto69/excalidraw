@@ -2,6 +2,8 @@ import {
   loginIcon,
   ExcalLogo,
   eyeIcon,
+  file,
+  PlusIcon,
 } from "@excalidraw/excalidraw/components/icons";
 import { useI18n } from "@excalidraw/excalidraw/i18n";
 import { MainMenu } from "@excalidraw/excalidraw/index";
@@ -14,18 +16,40 @@ import type { Theme } from "@excalidraw/element/types";
 import { LanguageList } from "../app-language/LanguageList";
 import { isExcalidrawPlusSignedUser } from "../app_constants";
 
+import { useSetAtom } from "../app-jotai";
+
 import { saveDebugState } from "./DebugCanvas";
+import { createNewDiagram, diagramsDialogAtom } from "./Diagrams";
 
 export const AppMainMenu: React.FC<{
   onCollabDialogOpen: () => any;
   isCollaborating: boolean;
   isCollabEnabled: boolean;
+  onError: (message: string) => void;
   theme: Theme | "system";
   refresh: () => void;
 }> = React.memo((props) => {
   const { t } = useI18n();
+  const setIsDiagramsDialogOpen = useSetAtom(diagramsDialogAtom);
   return (
     <MainMenu>
+      {!props.isCollaborating && (
+        <>
+          <MainMenu.Item
+            icon={PlusIcon}
+            onSelect={() => createNewDiagram(props.onError)}
+          >
+            New diagram
+          </MainMenu.Item>
+          <MainMenu.Item
+            icon={file}
+            onSelect={() => setIsDiagramsDialogOpen(true)}
+          >
+            My diagrams...
+          </MainMenu.Item>
+          <MainMenu.Separator />
+        </>
+      )}
       <MainMenu.DefaultItems.LoadScene />
       <MainMenu.DefaultItems.SaveToActiveFile />
       <MainMenu.DefaultItems.Export />

@@ -23,8 +23,19 @@ ARG NODE_ENV=production
 
 RUN npm_config_target_arch=${TARGETARCH} pnpm build:app:docker
 
-FROM nginx:stable-alpine-slim@sha256:2c605dbeab79a6b2a63340474fe58119d0ef95bdc4b1f41df0aa689659b3d13b
+FROM node:24-alpine
 
-COPY --from=build /opt/node_app/excalidraw-app/build /usr/share/nginx/html
+WORKDIR /opt/app
 
-HEALTHCHECK CMD wget -q -O /dev/null http://localhost || exit 1
+COPY diagrams-server/server.mjs ./
+COPY --from=build /opt/node_app/excalidraw-app/build ./build
+
+# the diagrams are in /data: mount a volume there, or they're lost with the
+# container
+ENV PORT=80 STATIC_DIR=/opt/app/build DATABASE_FILE=/data/diagrams.db
+VOLUME /data
+EXPOSE 80
+
+HEALTHCHECK CMD wget -q -O /dev/null http://127.0.0.1/api/diagrams || exit 1
+
+CMD ["node", "--disable-warning=ExperimentalWarning", "server.mjs"]

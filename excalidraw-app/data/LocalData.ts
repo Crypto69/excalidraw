@@ -70,9 +70,11 @@ class LocalFileManager extends FileManager {
   };
 }
 
+/** returns whether it succeeded */
 const saveDataStateToLocalStorage = (
   elements: readonly ExcalidrawElement[],
   appState: AppState,
+  onSaved: () => void,
 ) => {
   const localStorageQuotaExceeded = appJotaiStore.get(
     localStorageQuotaExceededAtom,
@@ -95,16 +97,19 @@ const saveDataStateToLocalStorage = (
       STORAGE_KEYS.LOCAL_STORAGE_APP_STATE,
       JSON.stringify(_appState),
     );
+    onSaved();
     updateBrowserStateVersion(STORAGE_KEYS.VERSION_DATA_STATE);
     if (localStorageQuotaExceeded) {
       appJotaiStore.set(localStorageQuotaExceededAtom, false);
     }
+    return true;
   } catch (error: any) {
     // Unable to access window.localStorage
     console.error(error);
     if (isQuotaExceededError(error) && !localStorageQuotaExceeded) {
       appJotaiStore.set(localStorageQuotaExceededAtom, true);
     }
+    return false;
   }
 };
 
@@ -122,6 +127,12 @@ const isQuotaExceededError = (error: any) => {
 type SavingLockTypes = "collaboration";
 
 export class LocalData {
+  /** whether the last attempt to save the scene to localStorage failed */
+  static isLocalSceneOutdated = false;
+
+  /** called when the scene was saved to localStorage */
+  static onSceneSaved: () => void = () => {};
+
   private static _save = debounce(
     async (
       elements: readonly ExcalidrawElement[],
@@ -129,7 +140,11 @@ export class LocalData {
       files: BinaryFiles,
       onFilesSaved: () => void,
     ) => {
-      saveDataStateToLocalStorage(elements, appState);
+      this.isLocalSceneOutdated = !saveDataStateToLocalStorage(
+        elements,
+        appState,
+        this.onSceneSaved,
+      );
 
       await this.fileStorage.saveFiles({
         elements,

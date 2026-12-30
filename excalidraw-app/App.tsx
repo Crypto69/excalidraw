@@ -45,6 +45,8 @@ import {
   exportToPlus,
   share,
   youtubeIcon,
+  PlusIcon,
+  file,
 } from "@excalidraw/excalidraw/components/icons";
 import { isElementLink } from "@excalidraw/element";
 import {
@@ -129,6 +131,7 @@ import {
   LocalData,
   localStorageQuotaExceededAtom,
 } from "./data/LocalData";
+import { diagramSync } from "./data/DiagramSync";
 import { isBrowserStorageStateNewer } from "./data/tabSync";
 import { ShareDialog, shareDialogStateAtom } from "./share/ShareDialog";
 import CollabError, { collabErrorIndicatorAtom } from "./collab/CollabError";
@@ -149,8 +152,16 @@ import "./index.scss";
 
 import { ExcalidrawPlusPromoBanner } from "./components/ExcalidrawPlusPromoBanner";
 import { AppSidebar } from "./components/AppSidebar";
+import {
+  createNewDiagram,
+  DiagramConflict,
+  DiagramsDialog,
+  DiagramsTrigger,
+  diagramsDialogAtom,
+} from "./components/Diagrams";
 
 import type { CollabAPI } from "./collab/Collab";
+import type { LoadedDiagram } from "./data/DiagramSync";
 
 polyfill();
 
@@ -219,7 +230,11 @@ const initializeScene = async (opts: {
   collabAPI: CollabAPI | null;
   excalidrawAPI: ExcalidrawImperativeAPI;
 }): Promise<
-  { scene: ExcalidrawInitialDataState | null } & (
+  {
+    scene: ExcalidrawInitialDataState | null;
+    /** set if the scene is the tab's own one (and not an external one) */
+    diagram?: LoadedDiagram;
+  } & (
     | { isExternalScene: true; id: string; key: string }
     | { isExternalScene: false; id?: null; key?: null }
   )
@@ -232,6 +247,17 @@ const initializeScene = async (opts: {
   const externalUrlMatch = window.location.hash.match(/^#url=(.*)$/);
 
   const localDataState = importFromLocalStorage();
+  // (tests have no diagrams server)
+  const diagram = isTestEnv()
+    ? undefined
+    : await diagramSync.load({
+        elements: localDataState.elements,
+        appState: localDataState.appState ?? {},
+      });
+  if (diagram) {
+    localDataState.elements = [...diagram.scene.elements];
+    localDataState.appState = diagram.scene.appState;
+  }
 
   let scene: Omit<
     RestoredDataState,
@@ -246,6 +272,7 @@ const initializeScene = async (opts: {
       deleteInvisibleElements: true,
     }),
     appState: restoreAppState(localDataState?.appState, null),
+    scrollToContent: diagram?.scrollToContent,
   };
 
   let roomLinkData = getCollaborationLinkData(window.location.href);
@@ -368,7 +395,7 @@ const initializeScene = async (opts: {
           id: jsonBackendMatch[1],
           key: jsonBackendMatch[2],
         }
-      : { scene, isExternalScene: false };
+      : { scene, isExternalScene: false, diagram };
   }
   return { scene: null, isExternalScene: false };
 };
@@ -407,6 +434,8 @@ const ExcalidrawWrapper = () => {
   }, []);
 
   const [, setShareDialogState] = useAtom(shareDialogStateAtom);
+  const [isDiagramsDialogOpen, setIsDiagramsDialogOpen] =
+    useAtom(diagramsDialogAtom);
   const [collabAPI] = useAtom(collabAPIAtom);
   const [isCollaborating] = useAtomWithInitialValue(isCollaboratingAtom, () => {
     return isCollaborationLink(window.location.href);
@@ -473,6 +502,19 @@ const ExcalidrawWrapper = () => {
   // collab room
   useSimulatedCollaborators(excalidrawAPI);
 
+  const startDiagramSync = useCallback(
+    (data: ResolutionType<typeof initializeScene>) => {
+      if (excalidrawAPI && !isTestEnv()) {
+        diagramSync.start(
+          excalidrawAPI,
+          () => !!collabAPI?.isCollaborating(),
+          data.diagram ?? null,
+        );
+      }
+    },
+    [collabAPI, excalidrawAPI],
+  );
+
   // ---------------------------------------------------------------------------
   // Hoisted loadImages
   // ---------------------------------------------------------------------------
@@ -532,6 +574,8 @@ const ExcalidrawWrapper = () => {
               ),
             ]);
           });
+        } else if (data.diagram?.diagram) {
+          diagramSync.loadFiles(data.scene.elements ?? []);
         } else if (isInitialLoad) {
           if (fileIds.length) {
             LocalData.fileStorage
@@ -564,6 +608,7 @@ const ExcalidrawWrapper = () => {
     }
 
     initializeScene({ collabAPI, excalidrawAPI }).then(async (data) => {
+      startDiagramSync(data);
       loadImages(data, /* isInitialLoad */ true);
       initialStatePromiseRef.current.promise.resolve(data.scene);
     });
@@ -580,7 +625,10 @@ const ExcalidrawWrapper = () => {
         }
         excalidrawAPI.updateScene({ appState: { isLoading: true } });
 
+        // it's read back from there
+        LocalData.flushSave();
         initializeScene({ collabAPI, excalidrawAPI }).then((data) => {
+          startDiagramSync(data);
           loadImages(data);
           if (data.scene) {
             excalidrawAPI.updateScene({
@@ -608,17 +656,24 @@ const ExcalidrawWrapper = () => {
           const localDataState = importFromLocalStorage();
           const username = importUsernameFromLocalStorage();
           setLangCode(getPreferredLanguage());
-          excalidrawAPI.updateScene({
-            ...localDataState,
-            // a text edit goes on through the sync: its editor takes the
-            // synced text, or closes if the text is gone
-            appState: localDataState.appState && {
-              ...localDataState.appState,
-              editingTextElement:
-                excalidrawAPI.getAppState().editingTextElement,
-            },
-            captureUpdate: CaptureUpdateAction.NEVER,
-          });
+          // other tabs may have other diagrams open
+          if (diagramSync.isLocalSceneOfOpenDiagram()) {
+            excalidrawAPI.updateScene({
+              ...localDataState,
+              // a text edit goes on through the sync: its editor takes the
+              // synced text, or closes if the text is gone
+              appState: localDataState.appState && {
+                ...localDataState.appState,
+                editingTextElement:
+                  excalidrawAPI.getAppState().editingTextElement,
+              },
+              captureUpdate: CaptureUpdateAction.NEVER,
+            });
+            diagramSync.onLocalSceneShown({
+              elements: localDataState.elements,
+              appState: localDataState.appState ?? {},
+            });
+          }
           LibraryIndexedDBAdapter.load().then((data) => {
             if (data) {
               excalidrawAPI.updateLibrary({
@@ -658,16 +713,21 @@ const ExcalidrawWrapper = () => {
               });
           }
         }
+
+        // e.g. changes made on another device
+        diagramSync.refresh();
       }
     }, SYNC_BROWSER_TABS_TIMEOUT);
 
     const onUnload = () => {
       LocalData.flushSave();
+      diagramSync.flush();
     };
 
     const visibilityChange = (event: FocusEvent | Event) => {
       if (event.type === EVENT.BLUR || document.hidden) {
         LocalData.flushSave();
+        diagramSync.flush();
       }
       if (
         event.type === EVENT.VISIBILITY_CHANGE ||
@@ -693,7 +753,14 @@ const ExcalidrawWrapper = () => {
         false,
       );
     };
-  }, [isCollabDisabled, collabAPI, excalidrawAPI, setLangCode, loadImages]);
+  }, [
+    isCollabDisabled,
+    collabAPI,
+    excalidrawAPI,
+    setLangCode,
+    loadImages,
+    startDiagramSync,
+  ]);
 
   useEffect(() => {
     const unloadHandler = (event: BeforeUnloadEvent) => {
@@ -701,9 +768,10 @@ const ExcalidrawWrapper = () => {
 
       if (
         excalidrawAPI &&
-        LocalData.fileStorage.shouldPreventUnload(
+        (LocalData.fileStorage.shouldPreventUnload(
           excalidrawAPI.getSceneElements(),
-        )
+        ) ||
+          diagramSync.hasChangesOnlyInMemory())
       ) {
         if (import.meta.env.VITE_APP_DISABLE_PREVENT_UNLOAD !== "true") {
           preventUnload(event);
@@ -759,6 +827,7 @@ const ExcalidrawWrapper = () => {
           }
         }
       });
+      diagramSync.onChange();
     }
 
     // Render the debug scene if the debug canvas is available
@@ -1020,6 +1089,13 @@ const ExcalidrawWrapper = () => {
           }
         }}
       >
+        {!isCollaborating && (
+          <Region area="top-right">
+            <Region.Item collapse="render" priority={5} order={1} mobile="hide">
+              {({ collapsed }) => <DiagramsTrigger iconOnly={collapsed} />}
+            </Region.Item>
+          </Region>
+        )}
         {collabAPI && isCollabAvailable && (
           <Region area="top-right">
             {/* not while collaborating (the collaborator list needs the
@@ -1054,6 +1130,7 @@ const ExcalidrawWrapper = () => {
           onCollabDialogOpen={onCollabDialogOpen}
           isCollaborating={isCollaborating}
           isCollabEnabled={isCollabAvailable}
+          onError={setErrorMessage}
           theme={appTheme}
           refresh={() => forceRefresh((prev) => !prev)}
         />
@@ -1125,6 +1202,9 @@ const ExcalidrawWrapper = () => {
 
         <AppSidebar />
 
+        {!isCollaborating && <DiagramConflict onError={setErrorMessage} />}
+        {!isCollaborating && isDiagramsDialogOpen && <DiagramsDialog />}
+
         {errorMessage && (
           <ErrorDialog onClose={() => setErrorMessage("")}>
             {errorMessage}
@@ -1133,6 +1213,22 @@ const ExcalidrawWrapper = () => {
 
         <CommandPalette
           customCommandPaletteItems={[
+            {
+              label: "New diagram",
+              category: DEFAULT_CATEGORIES.app,
+              predicate: !isCollaborating,
+              icon: PlusIcon,
+              keywords: ["create", "blank", "canvas", "clear"],
+              perform: () => createNewDiagram(setErrorMessage),
+            },
+            {
+              label: "Open diagram",
+              category: DEFAULT_CATEGORIES.app,
+              predicate: !isCollaborating,
+              icon: file,
+              keywords: ["saved", "diagrams", "switch", "rename", "delete"],
+              perform: () => setIsDiagramsDialogOpen(true),
+            },
             {
               label: t("labels.liveCollaboration"),
               category: DEFAULT_CATEGORIES.app,

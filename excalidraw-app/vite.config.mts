@@ -157,6 +157,10 @@ export default defineConfig(({ mode }) => {
       port: Number(envVars.VITE_APP_PORT || 3000),
       // open the browser
       open: true,
+      proxy: {
+        // run it with `pnpm start:diagrams-server`
+        "/api/diagrams": "http://localhost:3010",
+      },
     },
     // We need to specify the envDir since now there are no
     //more located in parallel with the vite.config.ts file but in parent dir

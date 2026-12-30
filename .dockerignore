@@ -4,6 +4,7 @@
 !.eslintrc.json
 !.npmrc
 !.prettierrc
+!diagrams-server/
 !excalidraw-app/
 !package.json
 !pnpm-lock.yaml
