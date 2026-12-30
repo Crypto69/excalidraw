@@ -32,6 +32,19 @@
 
 An open source virtual whiteboard with a hand-drawn style, collaborative and end-to-end encrypted. Sketch diagrams, wireframes or whatever you like at [excalidraw.com](https://excalidraw.com), or embed the editor in your own app with the [`@excalidraw/excalidraw`](https://www.npmjs.com/package/@excalidraw/excalidraw) React component.
 
+## About this fork
+
+This fork adds **saved diagrams** to the self-hosted app: create, open, rename and delete as many as you like, stored in a SQLite database on your own server. Everything you draw is saved automatically.
+
+```bash
+git clone --branch feat/saved-diagrams https://github.com/Crypto69/excalidraw.git
+cd excalidraw && ./deploy.sh --no-pull   # then open http://localhost:3765
+```
+
+There are no accounts, so keep it on a network you trust. See [DEPLOY.md](./DEPLOY.md) for installing, updating, backups and development.
+
+The rest of this README is Excalidraw's own.
+
 ## Features
 
 The Excalidraw editor (npm package) supports:

@@ -1,12 +1,12 @@
 #!/bin/sh
 # Pull the checked out branch, rebuild and restart Excalidraw, and show what's
-# running. Works like the deploy.sh of the other projects on the NAS.
+# running. See DEPLOY.md.
 #
 # Usage, on the NAS:  ./deploy.sh             (pulls first)
 #                     ./deploy.sh --no-pull   (builds what is checked out)
 #
 # First time (there's no git on the NAS, so borrow it from a container):
-#   cd /Volume5/excalidraw
+#   cd <dir>
 #   docker run --rm -v "$PWD:/w" -w /w -e HOME=/tmp alpine/git clone \
 #     --branch feat/saved-diagrams --single-branch \
 #     https://github.com/Crypto69/excalidraw.git app

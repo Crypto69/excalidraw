@@ -8,6 +8,7 @@ Excalidraw is a **monorepo** with a clear separation between the core library an
 - **`excalidraw-app/`** - Full-featured web application (excalidraw.com) that uses the library
 - **`packages/`** - Core packages: `@excalidraw/common`, `@excalidraw/element`, `@excalidraw/history`, `@excalidraw/math`, `@excalidraw/utils`
 - **`examples/`** - Integration examples (NextJS, browser script)
+- **`diagrams-server/`** - Only in this fork: server that stores diagrams for the self-hosted app. Read `DEPLOY.md` before changing it, the Docker files, `deploy.sh` or `excalidraw-app/data/DiagramSync.ts`
 
 ## Development Workflow
 
