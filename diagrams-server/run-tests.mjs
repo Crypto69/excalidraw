@@ -178,6 +178,7 @@ test("rejects invalid requests", async () => {
   );
   assert.equal((await call("POST", "/api/diagrams", body)).status, 405);
   assert.equal((await call("GET", "/api/other")).status, 404);
+  assert.equal((await call("GET", "/api/version")).body.commit, "unknown");
 });
 
 test("serves the app, and nothing outside of it", async () => {

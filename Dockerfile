@@ -1,4 +1,6 @@
-FROM --platform=${BUILDPLATFORM} node:24@sha256:8530f76a96d88820d288761f022e318970dda93d01536919fbc16076b7983e63 AS build
+# Has to build without BuildKit, too (the NAS has no buildx): no
+# `RUN --mount`, and no BUILDPLATFORM/TARGETARCH, which only BuildKit sets.
+FROM node:24@sha256:8530f76a96d88820d288761f022e318970dda93d01536919fbc16076b7983e63 AS build
 
 WORKDIR /opt/node_app
 
@@ -11,17 +13,11 @@ COPY . .
 
 # do not ignore optional dependencies:
 # Error: Cannot find module @rollup/rollup-linux-x64-gnu
-#
-# the pnpm store lives in a cache mount, so packages are copied (not linked)
-# into node_modules
-RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
-    npm_config_target_arch=${TARGETARCH} pnpm install --frozen-lockfile \
-    --store-dir /pnpm/store --package-import-method copy \
-    --config.fetch-timeout=600000
+RUN pnpm install --frozen-lockfile --config.fetch-timeout=600000
 
 ARG NODE_ENV=production
 
-RUN npm_config_target_arch=${TARGETARCH} pnpm build:app:docker
+RUN pnpm build:app:docker
 
 FROM node:24-alpine
 
@@ -34,6 +30,12 @@ COPY --from=build /opt/node_app/excalidraw-app/build ./build
 # container
 ENV PORT=80 STATIC_DIR=/opt/app/build DATABASE_FILE=/data/diagrams.db
 VOLUME /data
+
+# what's running, for /api/version (deploy.sh sets them)
+ARG GIT_SHA=unknown
+ARG BUILD_TIME=unknown
+ENV GIT_SHA=${GIT_SHA} BUILD_TIME=${BUILD_TIME}
+
 EXPOSE 80
 
 HEALTHCHECK CMD wget -q -O /dev/null http://127.0.0.1/api/diagrams || exit 1

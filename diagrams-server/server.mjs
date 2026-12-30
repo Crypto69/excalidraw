@@ -6,6 +6,7 @@
  * There are no accounts: whoever can reach the server can read, change and
  * delete every diagram. Keep it on a network you trust.
  *
+ *   GET    /api/version                     commit and time of the build
  *   GET    /api/diagrams                    list (without contents)
  *   GET    /api/diagrams/:id[?newerThan=n]  diagram, or 204 if not newer
  *   PUT    /api/diagrams/:id                create/save (409 if out of date)
@@ -177,6 +178,13 @@ const createAPI = (db) => {
   return async (req, url) => {
     const [, , resource, id, sub, fileId, ...rest] = url.pathname.split("/");
     const { method } = req;
+
+    if (url.pathname === "/api/version" && method === "GET") {
+      return {
+        commit: process.env.GIT_SHA || "unknown",
+        built: process.env.BUILD_TIME || "unknown",
+      };
+    }
 
     if (
       resource !== "diagrams" ||
